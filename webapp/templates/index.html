@@ -309,15 +309,15 @@ header p  { font-size: 0.78rem; color: #94a3b8; margin-top: 2px; }
       <div class="param-group" style="margin-top:10px;">
 
         <div class="param">
-          <label>X<sub>I</sub> – iris divisor <span id="xi-val">1.50</span></label>
-          <input type="range" id="xi" min="1.05" max="3.0" step="0.05" value="1.5"
+          <label>X<sub>I</sub> – iris divisor <span id="xi-val">1.90</span></label>
+          <input type="range" id="xi" min="1.05" max="3.0" step="0.05" value="1.9"
                  oninput="document.getElementById('xi-val').textContent=parseFloat(this.value).toFixed(2)">
           <div class="hint">P<sub>I</sub> = P / X<sub>I</sub> &nbsp;(lower → darker threshold)</div>
         </div>
 
         <div class="param">
-          <label>X<sub>P</sub> – pupil divisor <span id="xp-val">2.50</span></label>
-          <input type="range" id="xp" min="1.5" max="6.0" step="0.1" value="2.5"
+          <label>X<sub>P</sub> – pupil divisor <span id="xp-val">4.50</span></label>
+          <input type="range" id="xp" min="1.5" max="6.0" step="0.1" value="4.5"
                  oninput="document.getElementById('xp-val').textContent=parseFloat(this.value).toFixed(2)">
           <div class="hint">P<sub>P</sub> = P / X<sub>P</sub> &nbsp;(higher → darker pupil only)</div>
         </div>

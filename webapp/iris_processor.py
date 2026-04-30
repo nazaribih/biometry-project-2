@@ -21,7 +21,7 @@ class IrisProcessor:
     gabor_freq : float   Gabor wavelet frequency f  (σ = ½πf)
     """
 
-    def __init__(self, xi: float = 1.5, xp: float = 2.5,
+    def __init__(self, xi: float = 1.9, xp: float = 4.5,
                  gabor_freq: float = 0.1):
         self.xi = xi
         self.xp = xp
@@ -74,37 +74,127 @@ class IrisProcessor:
             return cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
         return img.copy()
 
-    # ── pupil detection ───────────────────────────────────────────────────────
+    # ── pupil detection (Hough + threshold fallback) ─────────────────────────
     def _detect_pupil(self, gray: np.ndarray, threshold: float) -> dict:
+        """
+        Two-stage pupil detection:
+          1. Hough circle transform on a darkness-masked image — finds an
+             actual circle, not a centroid of a possibly-irregular blob.
+          2. If Hough returns nothing usable, fall back to threshold +
+             morphology + centroid (the original method).
+        """
+        h, w = gray.shape
+        max_r = int(min(h, w) * 0.18)
+        min_r = max(8, int(min(h, w) * 0.04))
+
+        # ── Hough attempt ──────────────────────────────────────────────────
+        # Pre-darken everything except the darkest regions so Hough only
+        # sees pupil-candidate edges (kills competing circles around the iris).
         t = int(np.clip(threshold, 1, 253))
-        _, binary = cv2.threshold(gray, t, 255, cv2.THRESH_BINARY_INV)
+        masked = gray.copy()
+        masked[gray > t] = 255
+        blurred = cv2.GaussianBlur(masked, (7, 7), 1.5)
 
-        # Morphological: close holes, then open to remove small specks
-        k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
-        k_open  = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-        binary  = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, k_close, iterations=3)
-        binary  = cv2.morphologyEx(binary, cv2.MORPH_OPEN,  k_open,  iterations=2)
-        binary  = (binary_fill_holes(binary > 0).astype(np.uint8)) * 255
-        binary  = self._keep_largest_component(binary)
+        circles = cv2.HoughCircles(
+            blurred, cv2.HOUGH_GRADIENT,
+            dp=1.0, minDist=max(min_r * 4, 80),
+            param1=50, param2=15,
+            minRadius=min_r, maxRadius=max_r,
+        )
 
-        cx, cy, r = self._circle_from_projections(binary)
+        cx = cy = r = None
+        if circles is not None and len(circles[0]) > 0:
+            # Pick the candidate with the darkest interior — that's the pupil
+            best_dark = 255.0
+            for c in circles[0]:
+                ccx, ccy, cr = int(c[0]), int(c[1]), int(c[2])
+                if (ccx - cr < 0 or ccy - cr < 0
+                    or ccx + cr >= w or ccy + cr >= h):
+                    continue
+                mask = np.zeros_like(gray, dtype=np.uint8)
+                cv2.circle(mask, (ccx, ccy), cr, 255, -1)
+                d = float(gray[mask > 0].mean())
+                if d < best_dark:
+                    best_dark = d
+                    cx, cy, r = ccx, ccy, cr
+            # Only accept if interior is actually dark (pupil-like)
+            if best_dark > 90:
+                cx = cy = r = None
+
+        # ── build a binary mask for visualisation/debug ────────────────────
+        binary = np.zeros_like(gray, dtype=np.uint8)
+
+        # ── Fallback: threshold + morphology + centroid ────────────────────
+        if cx is None:
+            _, binary = cv2.threshold(gray, t, 255, cv2.THRESH_BINARY_INV)
+            k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+            k_open  = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+            binary  = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, k_close, iterations=2)
+            binary  = cv2.morphologyEx(binary, cv2.MORPH_OPEN,  k_open,  iterations=2)
+            binary  = (binary_fill_holes(binary > 0).astype(np.uint8)) * 255
+            binary  = self._keep_largest_component(binary)
+            cx, cy, r = self._circle_from_mask(binary)
+        else:
+            cv2.circle(binary, (cx, cy), r, 255, -1)
+
+        r = int(min(max(r, min_r), max_r))
         return {"binary": binary, "cx": cx, "cy": cy, "radius": r}
 
-    # ── iris outer boundary detection ─────────────────────────────────────────
+    # ── iris outer boundary detection (Hough around pupil centre) ─────────
     def _detect_iris(self, gray: np.ndarray, threshold: float,
                      pupil: dict) -> dict:
-        t = int(np.clip(threshold, 1, 253))
-        _, binary = cv2.threshold(gray, t, 255, cv2.THRESH_BINARY_INV)
+        """
+        Iris detection using Hough circles searched around the pupil centre.
+        If Hough fails, falls back to threshold-based contour radius.
+        """
+        h, w = gray.shape
+        cx_p, cy_p = pupil["cx"], pupil["cy"]
+        r_p = pupil["radius"]
 
-        k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))
-        k_open  = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-        binary  = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, k_close, iterations=4)
-        binary  = cv2.morphologyEx(binary, cv2.MORPH_OPEN,  k_open,  iterations=2)
-        binary  = (binary_fill_holes(binary > 0).astype(np.uint8)) * 255
-        binary  = self._keep_largest_component(binary)
+        min_r = max(int(r_p * 1.6), r_p + 12)
+        max_r = int(min(h, w) * 0.40)
 
-        cx, cy   = pupil["cx"], pupil["cy"]          # centre inherited from pupil
-        r_iris   = self._iris_radius_from_contour(binary, cx, cy)
+        # ── Hough attempt: edges in a wide band around the pupil ──────────
+        blurred = cv2.GaussianBlur(gray, (5, 5), 1.0)
+        circles = cv2.HoughCircles(
+            blurred, cv2.HOUGH_GRADIENT,
+            dp=1.0, minDist=max(min_r, 60),
+            param1=70, param2=20,
+            minRadius=min_r, maxRadius=max_r,
+        )
+
+        cx, cy, r_iris = cx_p, cy_p, None
+        if circles is not None and len(circles[0]) > 0:
+            # Pick the circle whose centre is closest to the pupil centre
+            best_d = float('inf')
+            for c in circles[0]:
+                ccx, ccy, cr = int(c[0]), int(c[1]), int(c[2])
+                dist = ((ccx - cx_p) ** 2 + (ccy - cy_p) ** 2) ** 0.5
+                if dist > r_p * 0.6:   # iris must be roughly co-centric with pupil
+                    continue
+                if dist < best_d:
+                    best_d = dist
+                    r_iris = cr        # keep the pupil's centre as the shared centre
+
+        # ── build binary mask for debug view ──────────────────────────────
+        binary = np.zeros_like(gray, dtype=np.uint8)
+
+        # ── Fallback: threshold + morphology + contour ────────────────────
+        if r_iris is None:
+            t = int(np.clip(threshold, 1, 253))
+            _, binary = cv2.threshold(gray, t, 255, cv2.THRESH_BINARY_INV)
+            k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))
+            k_open  = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+            binary  = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, k_close, iterations=4)
+            binary  = cv2.morphologyEx(binary, cv2.MORPH_OPEN,  k_open,  iterations=2)
+            binary  = (binary_fill_holes(binary > 0).astype(np.uint8)) * 255
+            binary  = self._keep_largest_component(binary)
+            r_iris  = self._iris_radius_from_contour(binary, cx, cy)
+        else:
+            cv2.circle(binary, (cx, cy), r_iris, 255, -1)
+
+        # Sanity caps: iris must be larger than pupil by a margin
+        r_iris = int(min(max(r_iris, r_p + 12), max_r))
         return {"binary": binary, "cx": cx, "cy": cy, "radius": r_iris}
 
     # ── helper: keep only the single largest connected component ─────────────
@@ -120,21 +210,25 @@ class IrisProcessor:
         out[labeled == best] = 255
         return out
 
-    # ── helper: centre + radius from horizontal/vertical projections ──────────
+    # ── helper: centre + radius from binary mask (centroid-based) ────────────
     @staticmethod
-    def _circle_from_projections(binary: np.ndarray):
-        h_proj = np.sum(binary > 0, axis=0)   # column sums → find cx
-        v_proj = np.sum(binary > 0, axis=1)   # row    sums → find cy
+    def _circle_from_mask(binary: np.ndarray):
+        """
+        More robust than argmax-of-projections:
+        - Centre  = centroid of all white pixels  (mean x, mean y)
+        - Radius  = 80th-percentile distance from centroid to white pixels
+          (slightly conservative – avoids outlier bright specks inflating r)
+        """
+        ys, xs = np.where(binary > 0)
+        if len(xs) < 4:
+            h, w = binary.shape
+            return w // 2, h // 2, 30
 
-        cx = int(np.argmax(h_proj))
-        cy = int(np.argmax(v_proj))
+        cx = int(np.mean(xs))
+        cy = int(np.mean(ys))
 
-        cols = np.where(h_proj > 0)[0]
-        rows = np.where(v_proj > 0)[0]
-        if len(cols) > 1 and len(rows) > 1:
-            r = int(((cols[-1] - cols[0]) + (rows[-1] - rows[0])) / 4)
-        else:
-            r = 30
+        dists = np.sqrt((xs - cx) ** 2 + (ys - cy) ** 2)
+        r = int(np.percentile(dists, 80))
         return cx, cy, max(r, 8)
 
     # ── helper: iris radius via outer contour distance ────────────────────────
@@ -148,7 +242,10 @@ class IrisProcessor:
         contour = max(contours, key=cv2.contourArea)
         pts     = contour.reshape(-1, 2).astype(float)
         dists   = np.sqrt((pts[:, 0] - cx) ** 2 + (pts[:, 1] - cy) ** 2)
-        return max(int(np.median(dists)), 20)
+        # 43rd percentile: eyelashes/lids push the outer contour upward,
+        # inflating the radius — going below median gives a more accurate
+        # estimate of where the actual iris boundary sits.
+        return max(int(np.percentile(dists, 43)), 20)
 
     # ── polar → rectangular iris unwrapping ──────────────────────────────────
     def _unwrap_iris(self, gray: np.ndarray,
