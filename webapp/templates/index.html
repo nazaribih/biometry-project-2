@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Iris Recognition – Biometria Project 2</title>
+<style>
+/* ── reset & base ─────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: #0f1117;
+  color: #e2e8f0;
+  min-height: 100vh;
+}
+a { color: #60a5fa; }
+img { display: block; max-width: 100%; border-radius: 6px; }
+
+/* ── layout ───────────────────────────────────────────────────── */
+header {
+  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+  border-bottom: 1px solid #334155;
+  padding: 18px 32px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+header .logo {
+  width: 40px; height: 40px;
+  background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px;
+}
+header h1 { font-size: 1.25rem; font-weight: 700; color: #f1f5f9; }
+header p  { font-size: 0.78rem; color: #94a3b8; margin-top: 2px; }
+
+.main-layout {
+  display: flex;
+  min-height: calc(100vh - 73px);
+}
+
+/* ── sidebar ──────────────────────────────────────────────────── */
+.sidebar {
+  width: 280px;
+  flex-shrink: 0;
+  background: #1e293b;
+  border-right: 1px solid #334155;
+  padding: 24px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  overflow-y: auto;
+}
+.sidebar h2 { font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .08em; color: #64748b; margin-bottom: 4px; }
+
+.param-group { display: flex; flex-direction: column; gap: 14px; }
+
+.param {
+  display: flex; flex-direction: column; gap: 4px;
+}
+.param label {
+  font-size: 0.82rem; color: #cbd5e1;
+  display: flex; justify-content: space-between;
+}
+.param label span { color: #60a5fa; font-weight: 600; }
+.param input[type=range] {
+  width: 100%;
+  accent-color: #3b82f6;
+  cursor: pointer;
+}
+.param .hint { font-size: 0.71rem; color: #475569; }
+
+.divider { height: 1px; background: #334155; }
+
+/* tabs in sidebar */
+.tab-pills {
+  display: flex; gap: 6px;
+}
+.tab-pill {
+  flex: 1; padding: 7px 0; text-align: center;
+  border-radius: 8px; border: 1px solid #334155;
+  font-size: 0.8rem; font-weight: 600; cursor: pointer;
+  transition: all .15s;
+  background: transparent; color: #94a3b8;
+}
+.tab-pill.active {
+  background: #3b82f6; border-color: #3b82f6; color: #fff;
+}
+
+/* upload zones */
+.upload-zone {
+  border: 2px dashed #334155;
+  border-radius: 10px;
+  padding: 18px 12px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .2s, background .2s;
+  position: relative;
+  background: #0f1117;
+}
+.upload-zone:hover { border-color: #3b82f6; background: #1e2a3a; }
+.upload-zone input[type=file] {
+  position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+}
+.upload-zone .icon { font-size: 24px; margin-bottom: 6px; }
+.upload-zone p { font-size: 0.78rem; color: #64748b; }
+.upload-zone .preview-thumb {
+  max-height: 90px; width: auto; margin: 8px auto 0;
+  border-radius: 6px; object-fit: cover;
+}
+
+.btn {
+  width: 100%; padding: 11px;
+  border: none; border-radius: 8px;
+  font-size: 0.88rem; font-weight: 700; cursor: pointer;
+  transition: opacity .15s, transform .1s;
+}
+.btn:active { transform: scale(.97); }
+.btn-primary { background: linear-gradient(135deg,#3b82f6,#2563eb); color:#fff; }
+.btn-primary:hover { opacity: .9; }
+.btn-success { background: linear-gradient(135deg,#10b981,#059669); color:#fff; }
+.btn-success:hover { opacity: .9; }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ── content area ─────────────────────────────────────────────── */
+.content { flex: 1; padding: 28px; overflow-y: auto; }
+
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+/* ── result grid ──────────────────────────────────────────────── */
+.result-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 18px;
+  margin-top: 22px;
+}
+.result-card {
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.result-card .card-header {
+  padding: 10px 14px;
+  background: #0f172a;
+  border-bottom: 1px solid #334155;
+  font-size: 0.78rem; font-weight: 600; color: #94a3b8;
+  display: flex; align-items: center; gap: 6px;
+}
+.result-card .card-body { padding: 12px; }
+.result-card img { border-radius: 6px; width: 100%; }
+
+/* wide cards */
+.result-card.wide { grid-column: 1 / -1; }
+.result-card.half { grid-column: span 2; }
+
+/* ── stats strip ──────────────────────────────────────────────── */
+.stats-strip {
+  display: flex; flex-wrap: wrap; gap: 10px;
+  padding: 14px 0;
+}
+.stat-chip {
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-size: 0.8rem;
+}
+.stat-chip .label { color: #64748b; font-size: 0.72rem; }
+.stat-chip .value { color: #60a5fa; font-weight: 700; }
+
+/* ── spinner overlay ──────────────────────────────────────────── */
+.spinner-wrap {
+  display: none;
+  align-items: center; justify-content: center;
+  gap: 10px;
+  padding: 28px;
+  font-size: 0.9rem; color: #60a5fa;
+}
+.spinner-wrap.visible { display: flex; }
+.spinner {
+  width: 22px; height: 22px;
+  border: 3px solid #334155;
+  border-top-color: #3b82f6;
+  border-radius: 50%;
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── error box ────────────────────────────────────────────────── */
+.error-box {
+  display: none;
+  background: #450a0a;
+  border: 1px solid #991b1b;
+  border-radius: 10px;
+  padding: 14px 18px;
+  font-size: 0.82rem;
+  color: #fca5a5;
+  white-space: pre-wrap;
+  margin-top: 18px;
+}
+.error-box.visible { display: block; }
+
+/* ── comparison result ───────────────────────────────────────── */
+.compare-result {
+  display: none;
+  margin-top: 22px;
+}
+.compare-result.visible { display: block; }
+
+.verdict {
+  border-radius: 12px;
+  padding: 20px 24px;
+  display: flex; align-items: center; gap: 16px;
+  margin-bottom: 22px;
+}
+.verdict.match    { background:#052e16; border:1px solid #166534; }
+.verdict.no-match { background:#450a0a; border:1px solid #991b1b; }
+.verdict .big-icon { font-size: 42px; }
+.verdict h2 { font-size: 1.3rem; font-weight: 800; }
+.verdict.match    h2 { color: #4ade80; }
+.verdict.no-match h2 { color: #f87171; }
+.verdict p { font-size: 0.85rem; color: #94a3b8; margin-top: 4px; }
+.verdict .dist { font-size: 2rem; font-weight: 900; }
+.verdict.match    .dist { color: #4ade80; }
+.verdict.no-match .dist { color: #f87171; }
+
+/* distance bar */
+.dist-bar-wrap { margin: 8px 0 0; }
+.dist-bar-track {
+  height: 8px; background: #334155; border-radius: 4px;
+  position: relative; overflow: hidden;
+}
+.dist-bar-fill {
+  height: 100%; border-radius: 4px;
+  transition: width .6s ease;
+}
+.dist-bar-threshold {
+  position: absolute; top: -4px; width: 2px; height: 16px;
+  background: #fbbf24; border-radius: 1px;
+}
+
+.compare-cols {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 16px;
+}
+
+/* iris code bar */
+.code-bar-wrap { padding: 4px 0; }
+.code-bar-wrap img { width: 100%; height: auto; image-rendering: pixelated; border-radius: 4px; }
+
+/* threshold param in compare panel */
+.threshold-row {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 8px;
+}
+.threshold-row label { font-size: 0.82rem; color: #cbd5e1; white-space: nowrap; }
+.threshold-row input[type=range] { flex: 1; accent-color: #fbbf24; }
+.threshold-row span { font-size: 0.82rem; color: #fbbf24; font-weight: 700; min-width: 36px; }
+
+/* placeholder text */
+.placeholder-msg {
+  text-align: center; padding: 60px 20px;
+  color: #475569;
+}
+.placeholder-msg .big { font-size: 48px; margin-bottom: 12px; }
+.placeholder-msg p { font-size: 0.9rem; }
+
+/* responsive */
+@media (max-width: 768px) {
+  .main-layout { flex-direction: column; }
+  .sidebar { width: 100%; border-right: none; border-bottom: 1px solid #334155; }
+  .compare-cols { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<!-- ── header ───────────────────────────────────────────────────────────── -->
+<header>
+  <div class="logo">👁</div>
+  <div>
+    <h1>Iris Recognition System</h1>
+    <p>Biometria – Project 2 &nbsp;·&nbsp; Daugman's Algorithm &nbsp;·&nbsp; Grade 4.0 + 5.0</p>
+  </div>
+</header>
+
+<div class="main-layout">
+
+  <!-- ── sidebar ─────────────────────────────────────────────────────────── -->
+  <aside class="sidebar">
+
+    <!-- tab switcher -->
+    <div>
+      <h2>Mode</h2>
+      <div class="tab-pills" style="margin-top:8px;">
+        <button class="tab-pill active" onclick="switchTab('segment')">Segmentation</button>
+        <button class="tab-pill"        onclick="switchTab('compare')">Compare</button>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- parameters -->
+    <div>
+      <h2>Parameters</h2>
+      <div class="param-group" style="margin-top:10px;">
+
+        <div class="param">
+          <label>X<sub>I</sub> – iris divisor <span id="xi-val">1.50</span></label>
+          <input type="range" id="xi" min="1.05" max="3.0" step="0.05" value="1.5"
+                 oninput="document.getElementById('xi-val').textContent=parseFloat(this.value).toFixed(2)">
+          <div class="hint">P<sub>I</sub> = P / X<sub>I</sub> &nbsp;(lower → darker threshold)</div>
+        </div>
+
+        <div class="param">
+          <label>X<sub>P</sub> – pupil divisor <span id="xp-val">2.50</span></label>
+          <input type="range" id="xp" min="1.5" max="6.0" step="0.1" value="2.5"
+                 oninput="document.getElementById('xp-val').textContent=parseFloat(this.value).toFixed(2)">
+          <div class="hint">P<sub>P</sub> = P / X<sub>P</sub> &nbsp;(higher → darker pupil only)</div>
+        </div>
+
+        <div class="param">
+          <label>Gabor frequency <span id="f-val">0.10</span></label>
+          <input type="range" id="gabor_freq" min="0.01" max="3.14" step="0.01" value="0.1"
+                 oninput="document.getElementById('f-val').textContent=parseFloat(this.value).toFixed(2)">
+          <div class="hint">σ = ½πf &nbsp;(tune experimentally, range 1/128…π)</div>
+        </div>
+
+        <!-- threshold (only shown in compare mode) -->
+        <div class="param" id="threshold-param" style="display:none;">
+          <div class="threshold-row">
+            <label>Match threshold</label>
+            <input type="range" id="threshold" min="0.05" max="0.5" step="0.01" value="0.30"
+                   oninput="document.getElementById('thr-val').textContent=parseFloat(this.value).toFixed(2)">
+            <span id="thr-val">0.30</span>
+          </div>
+          <div class="hint">d &lt; threshold → MATCH &nbsp;(Daugman recommends 0.30)</div>
+        </div>
+
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- segmentation upload -->
+    <div id="seg-upload-section">
+      <h2>Upload Eye Image</h2>
+      <div class="upload-zone" style="margin-top:10px;" onclick="document.getElementById('seg-file').click()">
+        <input type="file" id="seg-file" accept="image/*"
+               onchange="previewFile(this,'seg-preview','seg-filename')" style="pointer-events:none;">
+        <div class="icon">📷</div>
+        <p id="seg-filename">Click to upload or drag & drop</p>
+        <img id="seg-preview" class="preview-thumb" style="display:none;">
+      </div>
+      <button class="btn btn-primary" style="margin-top:12px;" onclick="runSegmentation()">
+        ⚡ Run Segmentation
+      </button>
+    </div>
+
+    <!-- compare uploads -->
+    <div id="cmp-upload-section" style="display:none;">
+      <h2>Image 1</h2>
+      <div class="upload-zone" style="margin-top:6px;" onclick="document.getElementById('cmp-file1').click()">
+        <input type="file" id="cmp-file1" accept="image/*"
+               onchange="previewFile(this,'cmp-preview1','cmp-fname1')" style="pointer-events:none;">
+        <div class="icon">👁</div>
+        <p id="cmp-fname1">Upload first eye image</p>
+        <img id="cmp-preview1" class="preview-thumb" style="display:none;">
+      </div>
+      <h2 style="margin-top:14px;">Image 2</h2>
+      <div class="upload-zone" style="margin-top:6px;" onclick="document.getElementById('cmp-file2').click()">
+        <input type="file" id="cmp-file2" accept="image/*"
+               onchange="previewFile(this,'cmp-preview2','cmp-fname2')" style="pointer-events:none;">
+        <div class="icon">👁</div>
+        <p id="cmp-fname2">Upload second eye image</p>
+        <img id="cmp-preview2" class="preview-thumb" style="display:none;">
+      </div>
+      <button class="btn btn-success" style="margin-top:12px;" onclick="runComparison()">
+        🔍 Compare Irises
+      </button>
+    </div>
+
+  </aside>
+
+  <!-- ── main content ──────────────────────────────────────────────────────── -->
+  <main class="content">
+
+    <!-- ═══ SEGMENTATION PANEL ═══════════════════════════════════════════════ -->
+    <div id="panel-segment" class="tab-panel active">
+      <h2 style="font-size:1.05rem;color:#f1f5f9;">Iris Segmentation</h2>
+      <p style="font-size:0.82rem;color:#64748b;margin-top:4px;">
+        Binarisation → pupil/iris detection → polar unwrapping → Gabor iris code (2048 bits)
+      </p>
+
+      <div id="seg-spinner" class="spinner-wrap">
+        <div class="spinner"></div> Processing image…
+      </div>
+
+      <div id="seg-error" class="error-box"></div>
+
+      <div id="seg-placeholder" class="placeholder-msg" style="margin-top:30px;">
+        <div class="big">👁️</div>
+        <p>Upload an eye image and click <strong>Run Segmentation</strong> to begin.</p>
+      </div>
+
+      <div id="seg-results" style="display:none;">
+
+        <!-- stats strip -->
+        <div class="stats-strip" id="seg-stats"></div>
+
+        <div class="result-grid">
+
+          <!-- original -->
+          <div class="result-card">
+            <div class="card-header">📷 Original Image</div>
+            <div class="card-body">
+              <img id="img-original" src="" alt="original">
+            </div>
+          </div>
+
+          <!-- annotated -->
+          <div class="result-card">
+            <div class="card-header">🔵🔴 Detected Boundaries</div>
+            <div class="card-body">
+              <img id="img-annotated" src="" alt="annotated">
+              <p style="font-size:0.72rem;color:#64748b;margin-top:6px;">
+                Green = pupil &nbsp;·&nbsp; Red = iris outer boundary
+              </p>
+            </div>
+          </div>
+
+          <!-- pupil binary -->
+          <div class="result-card">
+            <div class="card-header">⚫ Pupil Binary Mask</div>
+            <div class="card-body">
+              <img id="img-pupil-binary" src="" alt="pupil binary">
+              <p style="font-size:0.72rem;color:#64748b;margin-top:6px;">
+                Threshold P<sub>P</sub> + morphological operations
+              </p>
+            </div>
+          </div>
+
+          <!-- iris binary -->
+          <div class="result-card">
+            <div class="card-header">⬜ Iris Binary Mask</div>
+            <div class="card-body">
+              <img id="img-iris-binary" src="" alt="iris binary">
+              <p style="font-size:0.72rem;color:#64748b;margin-top:6px;">
+                Threshold P<sub>I</sub> + morphological operations
+              </p>
+            </div>
+          </div>
+
+          <!-- unwrapped iris – wide card -->
+          <div class="result-card wide">
+            <div class="card-header">🔄 Unwrapped Iris (Polar → Rectangle)</div>
+            <div class="card-body">
+              <img id="img-unwrapped" src="" alt="unwrapped iris"
+                   style="image-rendering:pixelated; width:100%; height:auto;">
+              <p style="font-size:0.72rem;color:#64748b;margin-top:6px;">
+                Rows = radial (pupil → outer iris) &nbsp;·&nbsp;
+                Columns = angular (0°→360°, clockwise from right)
+              </p>
+            </div>
+          </div>
+
+          <!-- iris code – wide card -->
+          <div class="result-card wide">
+            <div class="card-header">🧬 Iris Code (2048 bits)</div>
+            <div class="card-body">
+              <div class="code-bar-wrap">
+                <img id="img-iris-code" src="" alt="iris code"
+                     style="image-rendering:pixelated;">
+              </div>
+              <p style="font-size:0.72rem;color:#64748b;margin-top:6px;">
+                8 bands × 128 Gabor coefficients × 2 bits = 2048 bits
+                &nbsp;·&nbsp; White = 1, Black = 0
+                &nbsp;·&nbsp; Encoding: sign(Re), sign(Im) per coefficient
+              </p>
+            </div>
+          </div>
+
+        </div><!-- /result-grid -->
+      </div><!-- /seg-results -->
+    </div><!-- /panel-segment -->
+
+
+    <!-- ═══ COMPARISON PANEL ═════════════════════════════════════════════════ -->
+    <div id="panel-compare" class="tab-panel">
+      <h2 style="font-size:1.05rem;color:#f1f5f9;">Iris Comparison</h2>
+      <p style="font-size:0.82rem;color:#64748b;margin-top:4px;">
+        Generate iris codes for two images and compute the Hamming distance.
+      </p>
+
+      <div id="cmp-spinner" class="spinner-wrap">
+        <div class="spinner"></div> Processing both images…
+      </div>
+
+      <div id="cmp-error" class="error-box"></div>
+
+      <div id="cmp-placeholder" class="placeholder-msg" style="margin-top:30px;">
+        <div class="big">🔍</div>
+        <p>Upload two eye images and click <strong>Compare Irises</strong>.</p>
+      </div>
+
+      <div id="cmp-results" class="compare-result">
+
+        <!-- verdict banner -->
+        <div class="verdict" id="cmp-verdict">
+          <div class="big-icon" id="cmp-icon"></div>
+          <div style="flex:1;">
+            <h2 id="cmp-verdict-title"></h2>
+            <p id="cmp-verdict-sub"></p>
+            <div class="dist-bar-wrap" style="margin-top:10px;">
+              <div style="display:flex;justify-content:space-between;font-size:0.72rem;color:#64748b;margin-bottom:3px;">
+                <span>0.0 (identical)</span><span>0.5 (random)</span>
+              </div>
+              <div class="dist-bar-track">
+                <div class="dist-bar-fill" id="cmp-bar-fill"></div>
+                <div class="dist-bar-threshold" id="cmp-bar-thr"></div>
+              </div>
+            </div>
+          </div>
+          <div class="dist" id="cmp-dist-num"></div>
+        </div>
+
+        <div class="compare-cols">
+
+          <!-- left: image 1 -->
+          <div>
+            <div class="result-card" style="margin-bottom:14px;">
+              <div class="card-header">Image 1 – Detected boundaries</div>
+              <div class="card-body"><img id="cmp-ann1" src="" alt="annotated 1"></div>
+            </div>
+            <div class="result-card" style="margin-bottom:14px;">
+              <div class="card-header">Unwrapped Iris 1</div>
+              <div class="card-body">
+                <img id="cmp-unwrap1" src="" alt="unwrapped 1"
+                     style="image-rendering:pixelated;width:100%;">
+              </div>
+            </div>
+            <div class="result-card">
+              <div class="card-header">Iris Code 1</div>
+              <div class="card-body code-bar-wrap">
+                <img id="cmp-code1" src="" alt="code 1" style="image-rendering:pixelated;width:100%;">
+              </div>
+            </div>
+          </div>
+
+          <!-- right: image 2 -->
+          <div>
+            <div class="result-card" style="margin-bottom:14px;">
+              <div class="card-header">Image 2 – Detected boundaries</div>
+              <div class="card-body"><img id="cmp-ann2" src="" alt="annotated 2"></div>
+            </div>
+            <div class="result-card" style="margin-bottom:14px;">
+              <div class="card-header">Unwrapped Iris 2</div>
+              <div class="card-body">
+                <img id="cmp-unwrap2" src="" alt="unwrapped 2"
+                     style="image-rendering:pixelated;width:100%;">
+              </div>
+            </div>
+            <div class="result-card">
+              <div class="card-header">Iris Code 2</div>
+              <div class="card-body code-bar-wrap">
+                <img id="cmp-code2" src="" alt="code 2" style="image-rendering:pixelated;width:100%;">
+              </div>
+            </div>
+          </div>
+
+        </div><!-- /compare-cols -->
+      </div><!-- /cmp-results -->
+    </div><!-- /panel-compare -->
+
+  </main>
+</div><!-- /main-layout -->
+
+<!-- ── JavaScript ─────────────────────────────────────────────────────────── -->
+<script>
+"use strict";
+
+// ── tab switching ────────────────────────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-pill' ).forEach(p => p.classList.remove('active'));
+  document.getElementById('panel-' + name).classList.add('active');
+  event.currentTarget.classList.add('active');
+
+  const isCompare = name === 'compare';
+  document.getElementById('seg-upload-section').style.display = isCompare ? 'none' : '';
+  document.getElementById('cmp-upload-section').style.display = isCompare ? ''     : 'none';
+  document.getElementById('threshold-param'   ).style.display = isCompare ? ''     : 'none';
+}
+
+// ── file preview helper ──────────────────────────────────────────────────────
+function previewFile(input, previewId, nameId) {
+  const file = input.files[0];
+  if (!file) return;
+  document.getElementById(nameId).textContent = file.name;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = document.getElementById(previewId);
+    img.src = e.target.result;
+    img.style.display = 'block';
+  };
+  reader.readAsDataURL(file);
+}
+
+// ── build base64 image src ───────────────────────────────────────────────────
+function b64src(b64) { return 'data:image/png;base64,' + b64; }
+
+// ── segmentation ─────────────────────────────────────────────────────────────
+async function runSegmentation() {
+  const fileInput = document.getElementById('seg-file');
+  if (!fileInput.files.length) {
+    alert('Please upload an eye image first.');
+    return;
+  }
+
+  setSegState('loading');
+
+  const fd = new FormData();
+  fd.append('image',       fileInput.files[0]);
+  fd.append('xi',          document.getElementById('xi').value);
+  fd.append('xp',          document.getElementById('xp').value);
+  fd.append('gabor_freq',  document.getElementById('gabor_freq').value);
+
+  try {
+    const resp = await fetch('/process', { method: 'POST', body: fd });
+    const data = await resp.json();
+
+    if (!resp.ok || data.error) {
+      setSegState('error', data.error || 'Server error');
+      return;
+    }
+
+    // Populate images
+    document.getElementById('img-original'    ).src = b64src(data.original);
+    document.getElementById('img-annotated'   ).src = b64src(data.annotated);
+    document.getElementById('img-pupil-binary').src = b64src(data.pupil_binary);
+    document.getElementById('img-iris-binary' ).src = b64src(data.iris_binary);
+    document.getElementById('img-unwrapped'   ).src = b64src(data.unwrapped);
+    document.getElementById('img-iris-code'   ).src = b64src(data.iris_code_img);
+
+    // Stats strip
+    const s = data.stats;
+    document.getElementById('seg-stats').innerHTML = [
+      chip('Mean P',         s.P),
+      chip('Pupil thr P<sub>P</sub>', s.PP),
+      chip('Iris thr P<sub>I</sub>',  s.PI),
+      chip('Pupil centre',   `(${s.pupil_center[0]}, ${s.pupil_center[1]})`),
+      chip('Pupil radius',   s.pupil_radius + ' px'),
+      chip('Iris radius',    s.iris_radius  + ' px'),
+      chip('Code bits',      s.code_bits),
+    ].join('');
+
+    setSegState('done');
+  } catch (err) {
+    setSegState('error', err.message);
+  }
+}
+
+function chip(label, value) {
+  return `<div class="stat-chip"><div class="label">${label}</div><div class="value">${value}</div></div>`;
+}
+
+function setSegState(state, msg) {
+  document.getElementById('seg-spinner'    ).classList.toggle('visible', state === 'loading');
+  document.getElementById('seg-error'      ).classList.toggle('visible', state === 'error');
+  document.getElementById('seg-placeholder').style.display = (state === 'idle') ? '' : 'none';
+  document.getElementById('seg-results'    ).style.display  = (state === 'done') ? '' : 'none';
+  if (state === 'error') document.getElementById('seg-error').textContent = msg;
+}
+
+// ── comparison ───────────────────────────────────────────────────────────────
+async function runComparison() {
+  const f1 = document.getElementById('cmp-file1');
+  const f2 = document.getElementById('cmp-file2');
+  if (!f1.files.length || !f2.files.length) {
+    alert('Please upload both eye images first.');
+    return;
+  }
+
+  setCmpState('loading');
+
+  const fd = new FormData();
+  fd.append('image1',      f1.files[0]);
+  fd.append('image2',      f2.files[0]);
+  fd.append('xi',          document.getElementById('xi').value);
+  fd.append('xp',          document.getElementById('xp').value);
+  fd.append('gabor_freq',  document.getElementById('gabor_freq').value);
+  fd.append('threshold',   document.getElementById('threshold').value);
+
+  try {
+    const resp = await fetch('/compare', { method: 'POST', body: fd });
+    const data = await resp.json();
+
+    if (!resp.ok || data.error) {
+      setCmpState('error', data.error || 'Server error');
+      return;
+    }
+
+    // Populate images
+    document.getElementById('cmp-ann1'   ).src = b64src(data.annotated1);
+    document.getElementById('cmp-ann2'   ).src = b64src(data.annotated2);
+    document.getElementById('cmp-unwrap1').src = b64src(data.unwrapped1);
+    document.getElementById('cmp-unwrap2').src = b64src(data.unwrapped2);
+    document.getElementById('cmp-code1'  ).src = b64src(data.iris_code1_img);
+    document.getElementById('cmp-code2'  ).src = b64src(data.iris_code2_img);
+
+    // Verdict
+    const verdict  = document.getElementById('cmp-verdict');
+    const dist     = data.hamming_distance;
+    const match    = data.match;
+    const thr      = data.threshold;
+
+    verdict.className = 'verdict ' + (match ? 'match' : 'no-match');
+    document.getElementById('cmp-icon'        ).textContent = match ? '✅' : '❌';
+    document.getElementById('cmp-verdict-title').textContent = match ? 'MATCH – Same Iris' : 'NO MATCH – Different Irises';
+    document.getElementById('cmp-verdict-sub' ).innerHTML   =
+      `Hamming distance <strong>${dist.toFixed(4)}</strong> is ` +
+      (match ? `below` : `above`) +
+      ` the threshold <strong>${thr}</strong>`;
+    document.getElementById('cmp-dist-num').textContent = dist.toFixed(4);
+
+    // Bar
+    const pct = Math.min(dist / 0.5 * 100, 100);
+    const fill = document.getElementById('cmp-bar-fill');
+    fill.style.width = pct + '%';
+    fill.style.background = match
+      ? 'linear-gradient(90deg,#10b981,#34d399)'
+      : 'linear-gradient(90deg,#ef4444,#f87171)';
+
+    const thrPct = Math.min(thr / 0.5 * 100, 100);
+    document.getElementById('cmp-bar-thr').style.left = thrPct + '%';
+
+    setCmpState('done');
+  } catch (err) {
+    setCmpState('error', err.message);
+  }
+}
+
+function setCmpState(state, msg) {
+  document.getElementById('cmp-spinner'    ).classList.toggle('visible', state === 'loading');
+  document.getElementById('cmp-error'      ).classList.toggle('visible', state === 'error');
+  document.getElementById('cmp-placeholder').style.display = (state === 'idle') ? '' : 'none';
+  document.getElementById('cmp-results'    ).classList.toggle('visible', state === 'done');
+  if (state === 'error') document.getElementById('cmp-error').textContent = msg;
+}
+</script>
+
+</body>
+</html>
